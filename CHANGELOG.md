@@ -1,6 +1,22 @@
 # Changelog
 
 
+## v0.9.1
+
+[compare changes](https://github.com/Ripwords/MyInvoisClient/compare/v0.9.0...v0.9.1)
+
+### 🩹 Fixes
+
+- Keep response text out of error messages and logs; read err.body instead ([009a56b](https://github.com/Ripwords/MyInvoisClient/commit/009a56b))
+
+### 📖 Documentation
+
+- Warn that err.body and err.apiError may hold personal data ([39d5f36](https://github.com/Ripwords/MyInvoisClient/commit/39d5f36))
+
+### ❤️ Contributors
+
+- JJ <teohjjteoh@gmail.com>
+
 ## v0.9.0
 
 [compare changes](https://github.com/Ripwords/MyInvoisClient/compare/v0.8.1...v0.9.0)
