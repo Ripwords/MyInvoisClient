@@ -226,7 +226,7 @@ describe('MyInvoisClient API coverage', () => {
         // Callers classify structurally — no message parsing needed
         expect(err.status).toBe(404)
         expect(err.body).toBe('')
-        expect(err.message).toBe('Failed to search TIN (HTTP 404): ')
+        expect(err.message).toBe('Failed to search TIN (HTTP 404)')
       })
     })
 

@@ -1,3 +1,4 @@
+import { inspect } from 'node:util'
 import { describe, it, expect, vi, afterEach } from 'vitest'
 import {
   MyInvoisClient,
@@ -12,7 +13,7 @@ import { getTestCredentials } from '../fixtures/test-credentials'
 // without parsing messages — and never as a JSON SyntaxError or as an error
 // body dressed up as a successful return value.
 
-const buildClient = () => {
+const buildClient = (options: { debug?: boolean; onBehalfOf?: string } = {}) => {
   const { certificatePem, privateKeyPem } = getTestCredentials()
   return MyInvoisClient.create({
     clientId: `errors-client-${Math.random().toString(36).slice(2)}`,
@@ -23,6 +24,7 @@ const buildClient = () => {
     debug: false,
     tokenStore: new InMemoryTokenStore(),
     retryOn429: false,
+    ...options,
   })
 }
 
@@ -78,6 +80,7 @@ const caught = async (promise: Promise<unknown>) => {
 
 afterEach(() => {
   vi.unstubAllGlobals()
+  vi.restoreAllMocks()
 })
 
 describe('non-OK responses become typed errors', () => {
@@ -155,7 +158,7 @@ describe('non-OK responses become typed errors', () => {
     ).resolves.toBe(false)
   })
 
-  it('a failed login throws MyInvoisApiError with the error description', async () => {
+  it('a failed login throws MyInvoisApiError with the OAuth error code', async () => {
     vi.stubGlobal(
       'fetch',
       vi.fn().mockResolvedValue(
@@ -237,5 +240,92 @@ describe('getSubmissionStatus error classification', () => {
     const result = await buildClient().getSubmissionStatus('sub-1', 1, 3)
 
     expect(result.status).toBe('Invalid')
+  })
+})
+
+// MyInvois can repeat the searched ID number in its answer. Errors end up in
+// logs, so nothing from the body may show unless the caller reads it on purpose.
+describe('response bodies stay out of messages and logs', () => {
+  const ID = '990101145555' // made up
+  const lhdnBody = (code: string) =>
+    JSON.stringify({
+      error: { code, message: `No TIN for ${ID}`, target: ID, details: [] },
+    })
+  const search = (options?: { debug?: boolean }) =>
+    buildClient(options).searchTin({ idType: 'NRIC', idValue: ID })
+
+  it.each([
+    [404, lhdnBody('NotFound'), 'Failed to search TIN (HTTP 404): NotFound'],
+    [400, `Bad idValue ${ID}`, 'Failed to search TIN (HTTP 400)'],
+    [503, `<html>${ID}</html>`, 'Failed to search TIN (HTTP 503)'],
+    [429, lhdnBody('TooManyRequests'), 'Failed to search TIN (HTTP 429): TooManyRequests'],
+    // An ID in the code field is not an error code.
+    [400, lhdnBody(ID), 'Failed to search TIN (HTTP 400)'],
+    [400, lhdnBody('A12345678'), 'Failed to search TIN (HTTP 400)'],
+  ])('a %i with body %s', async (status, body, message) => {
+    stubApi(response(status, body))
+
+    const err = (await caught(search())) as MyInvoisApiError
+
+    expect(err).toBeInstanceOf(
+      status === 429 ? MyInvoisRateLimitError : MyInvoisApiError,
+    )
+    expect(err.status).toBe(status)
+    expect(err.message).toBe(message)
+    for (const shown of [
+      err.message,
+      String(err.stack),
+      JSON.stringify(err),
+      JSON.stringify({ ...err }),
+      inspect(err),
+    ]) {
+      expect(shown).not.toContain(ID)
+      expect(shown).not.toContain('A12345678')
+    }
+    expect(JSON.parse(JSON.stringify(err)).status).toBe(status)
+    // Still there for a caller that asks for it.
+    expect(err.body).toBe(body)
+    if (body.startsWith('{')) expect(err.apiError?.message).toContain(ID)
+  })
+
+  it('debug logging of a failed search, validation, login and poll shows no body', async () => {
+    const logged: unknown[] = []
+    for (const method of ['log', 'error'] as const)
+      vi.spyOn(console, method).mockImplementation((...args) => {
+        logged.push(...args)
+      })
+
+    stubApi(response(404, lhdnBody('NotFound')))
+    await caught(search({ debug: true }))
+    stubApi(response(400, lhdnBody('BadArgument')))
+    await caught(buildClient({ debug: true }).verifyTin('C1', 'NRIC', ID))
+    stubApi(response(503, ID), response(503, ID))
+    await buildClient({ debug: true }).getSubmissionStatus('sub-1', 1, 1)
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(response(400, ID)))
+    await caught(search({ debug: true }))
+
+    const output = logged.map(entry => inspect(entry)).join('\n')
+    expect(output).toContain('Failed to search TIN (HTTP 404)')
+    expect(output).toContain('Failed to validate TIN (HTTP 400)')
+    expect(output).toContain('Failed to get submission (HTTP 503)')
+    expect(output).toContain('Failed to log in (HTTP 400)')
+    expect(output).not.toContain(ID)
+  })
+
+  it('a refused intermediary login names the OAuth code, not the described taxpayer', async () => {
+    const tin = 'IG12345678912' // the official docs' sample TIN
+    const body = JSON.stringify({
+      error: 'invalid_client',
+      error_description: `${tin} has not appointed this intermediary`,
+    })
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(response(400, body)))
+
+    const err = (await caught(
+      buildClient({ onBehalfOf: tin }).getDocumentTypes(),
+    )) as MyInvoisApiError
+
+    expect(err.message).toBe('Failed to log in (HTTP 400): invalid_client')
+    expect(inspect(err)).not.toContain(tin)
+    expect(err.body).toBe(body)
   })
 })

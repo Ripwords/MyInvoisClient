@@ -1,14 +1,5 @@
 import type { ClientCredentials, TokenResponse } from '../types'
-import { MyInvoisApiError, toApiError } from '../errors'
-
-const oauthErrorDescription = (body: string): string | undefined => {
-  try {
-    const description = JSON.parse(body)?.error_description
-    return typeof description === 'string' ? description : undefined
-  } catch {
-    return undefined
-  }
-}
+import { ensureOk } from '../errors'
 
 export const platformLogin = async (
   client: ClientCredentials,
@@ -33,16 +24,7 @@ export const platformLogin = async (
     })
 
     // If authentication fails, surface the error details immediately
-    if (!response.ok) {
-      const error = await toApiError(response, 'log in')
-      // OAuth errors carry the useful text in `error_description`
-      // (e.g. "invalid_client"); use it as the message. A 429 keeps its
-      // MyInvoisRateLimitError type.
-      const description = oauthErrorDescription(error.body)
-      throw description && error.status !== 429
-        ? new MyInvoisApiError(description, error.status, error.body)
-        : error
-    }
+    await ensureOk(response, 'log in')
 
     const tokenResponse: TokenResponse = await response.json()
 

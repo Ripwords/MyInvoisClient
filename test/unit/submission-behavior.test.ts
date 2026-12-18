@@ -262,14 +262,12 @@ describe('platformLogin', () => {
     debug: false,
   }
 
-  it('throws the error_description from a 400 response body', async () => {
+  it('throws the OAuth error code from a 400 response body', async () => {
     const mockFetch = vi.fn().mockResolvedValue({
       ok: false,
       status: 400,
       text: () =>
-        Promise.resolve(
-          JSON.stringify({ error_description: 'invalid_client' }),
-        ),
+        Promise.resolve(JSON.stringify({ error: 'invalid_client' })),
     } as Response)
     vi.stubGlobal('fetch', mockFetch)
 
