@@ -3,9 +3,10 @@
 ## `MyInvoisApiError`
 
 Every non-OK response from the API throws `MyInvoisApiError` — still an
-`Error` with a descriptive message, but carrying the HTTP status, the raw body
-and, when the body has one, the parsed LHDN error as `apiError`, so you can
-classify failures structurally instead of parsing strings:
+`Error`, whose message names the action, the HTTP status and the API's error code
+(`Failed to search TIN (HTTP 404): NotFound`). It also carries the raw body and,
+when the body has one, the parsed LHDN error as `apiError`, so you can classify
+failures structurally instead of parsing strings:
 
 ```typescript
 import { MyInvoisApiError } from '@ripwords/myinvois-client'
@@ -28,6 +29,13 @@ try {
 
 This matters because the API answers an unknown NRIC/BRN with **404 and an
 empty body** — indistinguishable by message text from an empty-body 429 or 5xx.
+
+::: warning Do not log `body` or `apiError`
+MyInvois can repeat the ID number you searched for in its answer. Since v0.9.1
+the message never holds text from the body, and `body` and `apiError` are
+non-enumerable, so `console.log(err)` and `JSON.stringify(err)` leave them out.
+Read them directly (`err.body`) when you need them.
+:::
 
 | Property | Meaning |
 | --- | --- |
@@ -70,6 +78,13 @@ try {
 Official references:
 [Validate Taxpayer's TIN](https://sdk.myinvois.hasil.gov.my/einvoicingapi/01-validate-taxpayer-tin/),
 [Search Taxpayer's TIN](https://sdk.myinvois.hasil.gov.my/einvoicingapi/10-search-taxpayer-tin/).
+
+## Login errors
+
+A refused login throws the same error with the OAuth code in the message, e.g.
+`Failed to log in (HTTP 400): invalid_client`. The API's free-text
+`error_description` is only in `err.body`, because it can name the taxpayer you
+represent.
 
 ## Submission errors
 
